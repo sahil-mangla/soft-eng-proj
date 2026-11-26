@@ -7,8 +7,8 @@ This chapter describes how the system was tested and what the tests showed. Test
 | Item | Plan |
 | --- | --- |
 | **Scope** | The simulation core (network, traffic, router, ETA, coordinator, recovery, engine), the metrics and sweeps, the charts, the command-line tools, the local HTTP service, and the browser interface |
-| **Not tested** | Real traffic controllers or hardware (out of scope, Chapter 1.5); accounts and authentication (none exist); behaviour on operating systems other than macOS; browsers other than Chrome (the page uses standard features, but only Chrome was driven); load from many simultaneous users (a single-user tool) |
-| **Approach** | Automated tests at four levels, run together in about 12 seconds (`python -m pytest`), plus a browser script for the interface |
+| **Not tested** | Real traffic controllers or hardware (out of scope, Chapter 1.5); accounts and authentication (none exist); behaviour on operating systems other than macOS; browsers other than Chrome (the page uses standard features, but only Chrome was driven); SUMO's graphical mode (`--gui`); load from many simultaneous users (a single-user tool) |
+| **Approach** | Automated tests at five levels, run together in about 22 seconds with SUMO installed (`python -m pytest`), plus a browser script for the interface |
 | **Environment** | macOS (Apple silicon, 10 cores), Python 3.15.0, Chrome driven by `puppeteer-core`; random seeds fixed in every test, so results repeat |
 | **Entry criteria** | The code runs; the previous suite passes |
 | **Exit criteria** | All tests pass; statement coverage at least 90% (NFR-08); every functional requirement has a test (Chapter 4.2); no open defect of critical or major severity |
@@ -31,11 +31,12 @@ This chapter describes how the system was tested and what the tests showed. Test
 | Level | What is tested | Technique | Tool | Tests |
 | --- | --- | --- | --- | --- |
 | Unit | One function or class at a time | White-box: branches, boundaries, invariants | pytest | 33 |
-| Integration | Modules working together through the engine | White-box and behavioural | pytest | 29 |
+| Integration | Modules working together through the engine | White-box and behavioural | pytest | 33 |
+| SUMO back-end | The same engine and controllers driving SUMO; agreement with the built-in model | Behavioural, with an independent cross-check | pytest; skipped when SUMO is not installed | 19 |
 | System | The service over HTTP; charts; command-line tools; the sweep | Behavioural | pytest, a real HTTP server on a free port | 22 |
 | Black-box | Specification-derived cases: equivalence classes, boundaries, states, use cases | Black-box | pytest, with a result-table generator | 37 |
 | Browser | The interface in a real browser | Scripted use cases | `puppeteer-core`, Chrome | 19 checks |
-| **Total automated tests** | | | | **121** |
+| **Total automated tests** | | | | **144** |
 
 Two principles shaped the tests:
 
@@ -58,7 +59,7 @@ Two principles shaped the tests:
 
 ## 9.5 Integration Testing
 
-**29 integration tests** in `tests/test_engine.py` (28) and `tests/test_cli.py` (1). Each runs a full simulation, so it exercises the network, traffic, router, ETA predictor, coordinator, recovery, guard and metrics together.
+**33 integration tests** in `tests/test_engine.py` (32) and `tests/test_cli.py` (1). Each runs a full simulation, so it exercises the network, traffic, router, ETA predictor, coordinator, recovery, guard and metrics together.
 
 | Interaction | Test |
 | --- | --- |
@@ -73,6 +74,31 @@ Two principles shaped the tests:
 | Frame recording for the interface | `test_frames_are_recorded_for_the_frontend` |
 | Error paths | `test_same_start_and_end_is_rejected`, `test_tick_limit_reports_no_transit_time_instead_of_crashing`, `test_recovery_cycles_zero_runs` |
 | Metrics and the command line | `test_estimates_ignore_runs_that_never_finished`, `test_cli_report_uses_the_shared_metrics` |
+| Warm-up, demand spreading, back-end choice, paired comparison against naive | `test_warm_up_delays_the_ambulance_without_changing_its_trip`, `test_spawn_window_spreads_departures`, `test_unknown_backend_is_rejected`, `test_sweep_pairs_every_mode_against_naive_reactive_too` |
+
+## 9.5a SUMO Back-end Testing
+
+**19 tests** in `tests/test_sumo.py`, which skip as a module when SUMO, `traci` or `sumolib` is missing, so the other 125 tests need no SUMO install. They answer a different question from the rest: not "does the algorithm work" but "is SUMO driven faithfully enough that a result on it means something".
+
+| Question | Test |
+| --- | --- |
+| Does every mode finish, with every background vehicle accounted for and no teleports (which would mean gridlock and void the delay numbers)? | `test_every_mode_finishes_with_full_background_population` (four modes) |
+| Same seed, same result? | `test_runs_are_deterministic` |
+| Does preemption still help the ambulance? | `test_preemption_beats_no_preemption_for_the_ambulance` |
+| Does no preemption leave every signal alone, with the plan's own 26 s worst wait? | `test_no_preemption_never_shifts_a_signal` |
+| **Does the cross-traffic bound hold under SUMO?** | `test_corridor_keeps_its_cross_traffic_bound_under_sumo` (both corridor modes) |
+| Do signals return to their schedule? | `test_signals_return_to_schedule_after_run` |
+| **Does SUMO show exactly the signal state the algorithms hold, every tick?** | `test_sumo_displays_exactly_the_signal_state_the_grid_model_holds` |
+| Does the SUMO network have the grid's roads and junctions, and allow every turn-around the demand uses? | `test_sumo_network_matches_the_grid` |
+| **Do the two back-ends agree when nothing but signals is in the way?** | `test_agrees_with_the_built_in_model_when_there_is_no_traffic` (within 5%) |
+| Do replay frames follow the ambulance across the grid? | `test_frames_follow_the_ambulance_across_the_grid` |
+| Does clean-up release SUMO and its files, safely twice? | `test_close_releases_sumo_and_its_files` |
+| Is the grid model the same whichever back-end is chosen? | `test_grid_model_is_unchanged_by_choosing_a_backend` |
+| Do warm-up and idling work on SUMO? | `test_warm_up_on_sumo_keeps_the_trip_and_idles_the_controllers_until_departure` |
+| Do two-lane roads run? | `test_two_lane_roads_run_and_finish` |
+| Does a mid-trip re-route still arrive? | `test_ambulance_rerouted_mid_trip_still_arrives_by_the_new_route` |
+
+The two tests in bold (signal state, and the no-traffic agreement) are the independent evidence for the SUMO port: the first is an exact equality checked on every tick of a run, the second compares two different vehicle models on the same trip (230 s against 235 s with the corridor, 304 s against 307 s without preemption).
 
 ## 9.6 System Testing
 
@@ -84,7 +110,7 @@ Two principles shaped the tests:
 
 ## 9.7 Acceptance Testing
 
-Acceptance asks whether the system satisfies what was promised in Chapter 1.4 and Chapter 4. The criteria are stated here, and each is judged against measured evidence (24 seeds, 80 background vehicles, `docs/RESULTS.md`).
+Acceptance asks whether the system satisfies what was promised in Chapter 1.4 and Chapter 4. The criteria are stated here, and each is judged against measured evidence: first the built-in model (24 seeds, 80 background vehicles), then SUMO (96 seeds, `docs/RESULTS.md`, `docs/report/generated/`), which is the more realistic of the two and is the one Chapter 12 relies on.
 
 | Objective (Chapter 1.4) | Acceptance criterion | Evidence | Verdict |
 | --- | --- | --- | --- |
@@ -96,3 +122,16 @@ Acceptance asks whether the system satisfies what was promised in Chapter 1.4 an
 | 5. Automated, reproducible reporting | A command regenerates metrics, charts and tables from a seed | `python -m metrics.sweep`, `scripts/make_report_figures.py`, CSV export | **Met** |
 
 Functional requirements: every one of FR-01 to FR-15 has at least one passing test (Chapter 4.2 gives the matrix). **Four of five objectives are met; objective 2b is not**, and Chapter 12 discusses why.
+
+The same criteria on SUMO, 96 seeds, ambulance leaving into running traffic:
+
+| Objective | Evidence on SUMO | Verdict |
+| --- | --- | --- |
+| 1 | −82.9 ± 3.9 s (332.2 to 249.3 s) | **Met** |
+| 2a | +0.5 ± 0.3 s of 55 s (0.8%) | **Met** |
+| 2b | **+0.5 ± 0.3 s** against naive reactive; recovery adds nothing (249.1 s without, 249.3 s with) | **Not met** |
+| 3 | 1.2 s in the last 10 s against 4.5 s at 60 to 90 s and 8.6 s beyond 120 s | **Met** |
+| 4 | Worst of 96 runs equals the cap and never exceeds it, in five signal plans (12 to 50 s green); naive reactive exceeds it | **Met** |
+| 5 | `python -m scripts.sumo_experiments` regenerates every SUMO table and figure | **Met** |
+
+The verdicts agree across the two models, which is the point of having run both.

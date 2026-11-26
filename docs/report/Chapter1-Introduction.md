@@ -71,6 +71,8 @@ is the specific gap this project targets: not proving preemption works (already
 established), but building and measuring a coordination + recovery strategy that
 narrows that gap in a controlled, reproducible simulation.
 
+*Note written after the experiments:* the 43% and 21-point figures are the literature's, obtained in a different traffic model. They were **not reproduced** here, on either of the two traffic models used (Chapter 12.5). They are kept above as the motivation the project started from, not as a result of this project.
+
 ## 1.4 Project Objectives
 
 The project's objectives are stated so they can be measured directly from
@@ -96,6 +98,13 @@ background traffic, same ambulance start/end):
    without manual data collection, so baseline and corridor runs can be compared
    directly.
 
+**1.4.1 The hypothesis, and what became of it.** Objectives 1 to 5 were written before any simulation had run and are kept unchanged above, so the final chapter can be judged against what was promised. Behind objective 2 lay a hypothesis: *predicting the ambulance, coordinating a corridor and recovering gracefully give a measurable advantage over naive reactive preemption.* Chapter 12 reports the result honestly: on two independent traffic models and 96 seeds the corridor is **not** faster than a well-tuned reactive controller (about 3 s slower on SUMO) and recovery shows no effect, so the second half of objective 2 is not met. What the experiments supported instead is narrower, and it is the claim the rest of the report makes:
+
+- the corridor gives a **guaranteed, configurable bound** on how long cross traffic waits (objective 4), which a reactive controller does not; and
+- it keeps working across signal plans **without re-tuning** a detection distance per junction, which a reactive controller needs.
+
+The original objectives and the final claim are therefore both stated, and Chapter 12.6 shows the result against each.
+
 (Role-based access and manual-processing reduction, listed as example objective
 categories in the report template, are not directly applicable to a single-user
 simulation tool at MVP stage; they are addressed under Section 1.5 as out of
@@ -106,7 +115,9 @@ a multi-operator, real traffic-authority deployment.)
 
 **Included (MVP scope):**
 - A synthetic grid road network (and optionally a small OpenStreetMap-derived
-  network) with signalized junctions running fixed-cycle timing plans.
+  network; the OpenStreetMap part was **not done**, Chapter 12.7) with
+  signalized junctions running fixed-cycle timing plans. The vehicles are moved
+  either by a built-in simplified model or, optionally, by SUMO (Chapter 8.3).
 - Background traffic agents generating normal congestion on the network.
 - A single ambulance agent with a defined start point and destination.
 - A shortest-*time* (not shortest-distance) routing module for the ambulance.

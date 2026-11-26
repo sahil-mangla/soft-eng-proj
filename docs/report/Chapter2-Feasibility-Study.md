@@ -10,7 +10,7 @@ widely-used open-source tools:
   level — either via a dedicated open-source microscopic traffic simulator with a
   Python control API, or via a custom lightweight discrete-event simulation
   written directly in Python. Both are well within reach of a student project;
-  see [docs/DECISIONS.md](../DECISIONS.md) for which one this project uses.
+  see [docs/DECISIONS.md](../DECISIONS.md) for which one this project uses. In the end the project used **both**: the custom model first (decision D1, phase 1), then SUMO as a second back-end behind the same control code (phase 2, Chapter 8.3). The feasibility judgement held: SUMO installed from pip and was driven from Python, and the port cost one iteration.
 - **Routing**: shortest-time path computation over a weighted graph is a standard
   graph algorithm (Dijkstra/A\*), available directly through common Python graph
   libraries.

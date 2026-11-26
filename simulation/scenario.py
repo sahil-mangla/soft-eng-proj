@@ -26,6 +26,11 @@ class Scenario:
     reactive_trigger_m: float = 200.0
     reroute: bool = True
     arterial_share: float = 0.0  # fraction of background traffic that drives the ambulance's corridor
+    ambulance_depart_s: float = 0.0  # warm-up: the ambulance leaves this many seconds in, into traffic already running
+    spawn_window_s: int = 20  # background vehicles enter uniformly over this many seconds (longer = steadier flow)
+    sumo_sigma: float = 0.5  # SUMO only: driver imperfection (0 = deterministic car-following, less noise between modes)
+    sumo_lanes: int = 1  # SUMO only: lanes per road
+    backend: str = "python"  # "python" (built-in model) or "sumo" (SUMO via traci; see simulation/sumo_engine.py)
     start: str | None = None  # default: top-left corner
     end: str | None = None  # default: bottom-right corner
 
@@ -41,7 +46,13 @@ class Scenario:
         return replace(self, **changes)
 
 
-def build_engine(scenario: Scenario, mode: RunMode, record_frames: bool = False) -> SimulationEngine:
+BACKENDS = ("python", "sumo")
+
+
+def build_engine(scenario: Scenario, mode: RunMode, record_frames: bool = False, **engine_options) -> SimulationEngine:
+    """`engine_options` go to the back-end's engine (SUMO: `gui`, `gui_delay_ms`)."""
+    if scenario.backend not in BACKENDS:
+        raise ValueError(f"unknown backend {scenario.backend!r}; choose from {BACKENDS}")
     # A fresh network per run so every mode starts from identical signal state.
     network = generate_grid(
         n=scenario.grid_size,
@@ -50,7 +61,14 @@ def build_engine(scenario: Scenario, mode: RunMode, record_frames: bool = False)
         yellow_duration=scenario.yellow_duration_s,
         discharge_headway_s=scenario.discharge_headway_s,
     )
-    return SimulationEngine(
+    if scenario.backend == "sumo":
+        from simulation.sumo_engine import SumoEngine  # imported here so the built-in model needs no SUMO install
+
+        engine_class = SumoEngine
+        engine_options = {"driver_sigma": scenario.sumo_sigma, "lanes": scenario.sumo_lanes, **engine_options}
+    else:
+        engine_class, engine_options = SimulationEngine, {}
+    return engine_class(
         network=network,
         ambulance_start=scenario.start_id,
         ambulance_end=scenario.end_id,
@@ -65,11 +83,14 @@ def build_engine(scenario: Scenario, mode: RunMode, record_frames: bool = False)
         record_frames=record_frames,
         reroute=scenario.reroute,
         arterial_share=scenario.arterial_share,
+        ambulance_depart_s=scenario.ambulance_depart_s,
+        spawn_window_ticks=scenario.spawn_window_s,
+        **engine_options,
     )
 
 
 def run_scenario(
-    scenario: Scenario, mode: RunMode, record_frames: bool = False
+    scenario: Scenario, mode: RunMode, record_frames: bool = False, **engine_options
 ) -> tuple[SimulationEngine, RunLog]:
-    engine = build_engine(scenario, mode, record_frames)
+    engine = build_engine(scenario, mode, record_frames, **engine_options)
     return engine, engine.run()

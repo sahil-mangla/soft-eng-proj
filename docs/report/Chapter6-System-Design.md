@@ -47,7 +47,7 @@ Four architectural ideas are combined, each chosen for a reason:
 | --- | --- | --- |
 | **Layered** | The four layers in 6.1; each depends only on the one below | A change to the interface cannot break the simulation, and the simulation can be run from the command line with no web code at all |
 | **Client–server (local)** | Browser and Python service over HTTP and JSON | The simulation needs Python and `networkx`; the interface needs a browser. A thin JSON interface keeps them independent (decision F1) |
-| **Pipeline of small modules** | Router → ETA predictor → coordinator → recovery, all driven by one engine | The brief names these as separate algorithms to build in order; each has its own tests, and a SUMO port could replace the engine without rewriting them (decision D1) |
+| **Pipeline of small modules** | Router → ETA predictor → coordinator → recovery, all driven by one engine | The brief names these as separate algorithms to build in order; each has its own tests, and the SUMO port replaced only the vehicle movement without rewriting them (decision D1, phase 2, Chapter 8.3) |
 | **Single write path with guards** | Every phase shift goes through `SimulationEngine._set_shift` | Signal safety and the cross-traffic bound are enforced in **one** place, so no mode can bypass them by accident (decisions M6, M7) |
 
 A design choice that matters for fairness: all four modes run through the **same** tick loop and differ only in how a signal's `phase_offset_shift` gets set. The comparison between modes therefore compares control strategies, not simulators.

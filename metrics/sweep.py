@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass
 from metrics.evaluate import Estimate, MetricsEvaluator, ModeMetrics, estimate, paired_difference
 from metrics.serialize import to_jsonable
 from simulation.engine import RunMode
-from simulation.scenario import Scenario, run_scenario
+from simulation.scenario import BACKENDS, Scenario, run_scenario
 
 ALL_MODES = tuple(RunMode)
 
@@ -55,6 +55,9 @@ class ModeSummary:
     # Paired differences against the reference mode (None for the reference itself).
     transit_vs_ref: Estimate | None = None
     delay_vs_ref: Estimate | None = None
+    # The same, against naive reactive preemption: the contrast the predictive corridor's thesis rests on.
+    transit_vs_naive: Estimate | None = None
+    delay_vs_naive: Estimate | None = None
     # Per-seed values in seed order, so the frontend can show the spread.
     transit_samples: list[float] | None = None
     delay_samples: list[float] | None = None
@@ -76,6 +79,7 @@ def compare_modes(
         m: results[i * len(seeds) : (i + 1) * len(seeds)] for i, m in enumerate(modes)
     }
     ref = by_mode.get(reference)
+    naive = by_mode.get(RunMode.NAIVE_REACTIVE)
     out: dict[RunMode, ModeSummary] = {}
     for mode, rows in by_mode.items():
         summary = ModeSummary(
@@ -92,6 +96,9 @@ def compare_modes(
         if ref is not None and mode != reference:
             summary.transit_vs_ref = paired_difference([r.transit_s for r in rows], [r.transit_s for r in ref])
             summary.delay_vs_ref = paired_difference([r.avg_delay_s for r in rows], [r.avg_delay_s for r in ref])
+        if naive is not None and mode != RunMode.NAIVE_REACTIVE:
+            summary.transit_vs_naive = paired_difference([r.transit_s for r in rows], [r.transit_s for r in naive])
+            summary.delay_vs_naive = paired_difference([r.avg_delay_s for r in rows], [r.avg_delay_s for r in naive])
         out[mode] = summary
     return out
 
@@ -155,14 +162,16 @@ def main() -> None:
     parser.add_argument("--vehicles", type=int, default=Scenario().background_vehicles)
     parser.add_argument("--workers", type=int, default=None)
     parser.add_argument("--out", default="outputs")
+    parser.add_argument("--backend", choices=BACKENDS, default=Scenario().backend, help="vehicle model: built-in or SUMO")
     args = parser.parse_args()
 
     seeds = list(range(args.seeds))
-    base = Scenario(background_vehicles=args.vehicles)
+    base = Scenario(background_vehicles=args.vehicles, backend=args.backend)
     suite = run_standard_suite(seeds, base, args.workers)
 
     os.makedirs(args.out, exist_ok=True)
-    path = os.path.join(args.out, "sweep_results.json")
+    # SUMO results get their own file so they never overwrite the built-in model's.
+    path = os.path.join(args.out, "sweep_results.json" if args.backend == "python" else f"sweep_results_{args.backend}.json")
     with open(path, "w") as f:
         json.dump(to_jsonable(suite), f, indent=2, allow_nan=False)
     print(f"wrote {path}")
@@ -174,6 +183,10 @@ def main() -> None:
     for mode, s in suite["modes"].items():
         if s.transit_vs_ref:
             print(f"{mode.value:<24}{s.transit_vs_ref!s:>16}{s.delay_vs_ref!s:>20}")
+    print("\npaired vs naive_reactive (negative = better than naive)")
+    for mode, s in suite["modes"].items():
+        if s.transit_vs_naive:
+            print(f"{mode.value:<24}{s.transit_vs_naive!s:>16}{s.delay_vs_naive!s:>20}")
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ The system is a **local research tool**: it is installed and run on one machine,
 | Component | Where it runs | Notes |
 | --- | --- | --- |
 | Simulation, metrics, charts | A Python process on the user's machine | No network needed at run time |
+| SUMO (optional) | A `sumo` process the Python code starts and talks to over a local socket (`traci`), one per run, removed afterwards | Installed from pip (`eclipse-sumo`), about 190 MB installed; used by the command-line tools and `scripts/sumo_experiments.py`, not by the web service |
 | Local service | `python -m api.server`, listening on `127.0.0.1:8000` | Loopback only; no authentication because it is not reachable from other machines |
 | Interface | Any current browser, loading `http://127.0.0.1:8000/` | Web fonts load from the internet if available; system fonts are used otherwise |
 | Static fallback | `frontend/` plus `data/sample.js` | The interface also opens from disk or from any static host, showing one fixed sample run; scenarios cannot be changed without the service |
@@ -22,8 +23,8 @@ From the repository root:
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 
-# 2. Check the installation (about 12 seconds)
-.venv/bin/python -m pytest -q                 # expect: 121 passed
+# 2. Check the installation (about 22 seconds)
+.venv/bin/python -m pytest -q                 # expect: 144 passed (125 and 19 skipped without SUMO)
 
 # 3. Run the demo (four modes, one seed, charts written to outputs/)
 .venv/bin/python demo.py
@@ -35,12 +36,17 @@ python3 -m venv .venv
 
 Optional, for the browser tests: install Node 18 or newer, run `npm i puppeteer-core` in any folder, start the service, then `PUPPETEER_DIR=<that folder> node frontend/tests/smoke.mjs` (expect: 19 of 19 checks pass).
 
+**SUMO (optional).** `pip install -r requirements.txt` installs SUMO 1.28 as a Python package; nothing else needs setting up. Check it with `.venv/bin/python -m simulation.run_corridor --backend sumo`. The graphical mode (`--gui`) additionally needs a display and was not tested.
+
 **Verifying the install.** The demo prints a table of four modes; the interface shows "Live run, seed 42" in its top bar.
 
 **Reproducing the report's numbers.**
 
 ```bash
 .venv/bin/python -m metrics.sweep --seeds 24          # outputs/sweep_results.json (a few minutes)
+.venv/bin/python -m metrics.sweep --seeds 24 --backend sumo   # outputs/sweep_results_sumo.json (about 9 minutes)
+.venv/bin/python -m scripts.sumo_experiments headline   # also: robustness, cycle, hold, eta (1 to 5 minutes each);
+.venv/bin/python -m scripts.sumo_experiments figures    #  data in docs/report/generated/, figures in docs/report/figures/
 .venv/bin/python -m scripts.make_report_figures        # docs/report/figures/
 .venv/bin/python -m scripts.blackbox_report            # docs/report/generated/blackbox-results.md
 .venv/bin/python -m scripts.benchmark                  # docs/report/generated/benchmark.md
@@ -57,6 +63,9 @@ Optional, for the browser tests: install Node 18 or newer, run `npm i puppeteer-
 | An old behaviour after changing the code | The running service still has the old code loaded | Stop it (`pkill -f api.server`) and start it again |
 | `RuntimeError` about bootstrapping when using the sweep functions from your own script | The process pool needs a main guard on macOS | Put the call under `if __name__ == "__main__":` |
 | Charts fail on a machine with no display | matplotlib backend | `MPLBACKEND=Agg` |
+| `ModuleNotFoundError: traci` with `--backend sumo` | The optional SUMO packages are not installed | `pip install eclipse-sumo traci sumolib` |
+| `No connection between edge ...` or a route error from SUMO | The network was generated without turn-arounds (BUG-20); only possible if `network/sumo_net.py` is edited | Keep the `--no-turnarounds.*` options |
+| A warning that SUMO teleported vehicles | A jam became gridlock, so delays are unreliable | Reduce the vehicle count or the arterial share |
 
 ## 11.3 User Manual
 
@@ -98,16 +107,16 @@ Optional, for the browser tests: install Node 18 or newer, run `npm i puppeteer-
 
 | Type | What it means here | How it is handled |
 | --- | --- | --- |
-| **Corrective** | Fixing defects | Each defect is logged with its cause, correction and the test that guards it (Chapter 10.5); a fix is not accepted until a test that failed before it passes. Nineteen defects were handled this way during development |
-| **Adaptive** | Keeping up with the environment | The environment already broke once, when a Python upgrade orphaned the virtual environment (11.2). Mitigations: a short `requirements.txt`, no web framework, no build step, and a documented rebuild. Browser features used by the page degrade gracefully where missing. When the simulator is ported to SUMO (decision D1), the module boundaries (router, ETA, coordinator, recovery) are kept so the port replaces the engine only |
+| **Corrective** | Fixing defects | Each defect is logged with its cause, correction and the test that guards it (Chapter 10.5); a fix is not accepted until a test that failed before it passes. Twenty-three defects were handled this way during development |
+| **Adaptive** | Keeping up with the environment | The environment already broke once, when a Python upgrade orphaned the virtual environment (11.2). Mitigations: a short `requirements.txt`, no web framework, no build step, and a documented rebuild. Browser features used by the page degrade gracefully where missing. The SUMO port (decision D1, phase 2) was done that way: the module boundaries (router, ETA, coordinator, recovery) were kept and only the vehicle movement was replaced. SUMO is pinned only as "installed from pip"; a later SUMO version may change car-following details, so the SUMO tests compare against the built-in model with a tolerance rather than fixed numbers, and the recorded numbers in `docs/report/generated/` are the 1.28 ones |
 | **Perfective** | Improving what works | New scenarios and parameters go through `Scenario` and the sweep suite, so a new experiment is a few lines; the report's numbers and charts regenerate from commands (11.2) |
-| **Preventive** | Reducing the chance of future defects | 121 automated tests and a 90% coverage target; properties tested over every frame; modelling decisions recorded in `docs/DECISIONS.md`; both design linters run on the interface. Recommended next: run the tests automatically on every commit (continuous integration) and pin dependency versions |
+| **Preventive** | Reducing the chance of future defects | 144 automated tests and a 90% coverage target; properties tested over every frame; modelling decisions recorded in `docs/DECISIONS.md`; both design linters run on the interface. Recommended next: run the tests automatically on every commit (continuous integration) and pin dependency versions |
 
 ## 11.5 Future Enhancements
 
-1. **Port to SUMO** (decision D1, phase 2) for realistic car-following, lane changes and signal controllers; the main test is whether the corridor's advantage under arterial demand (Chapter 12.2) holds up and grows.
-2. **Let the ambulance overtake queues.** The model makes the ambulance wait in the queue like any vehicle, which makes heavy demand look worse for preemption than it is in reality.
-3. **Calibrate against real data**: real signal plans, flows and speeds for a real network (OpenStreetMap import, decision D2).
+1. **Multi-lane roads on SUMO with an overtaking, yielding ambulance.** The SUMO port is done (Chapter 8.3); its main results use single-lane roads, where the ambulance cannot overtake. This is the setting most likely to give predictive timing something to gain (Chapter 12.8).
+2. **Expose SUMO in the interface.** The web service replays the built-in model only; SUMO is reached from the command line.
+3. **Calibrate against real data**: real signal plans, flows and speeds for a real network. OpenStreetMap import (decision D2) needs a general junction and approach model first, not only a data import.
 4. **Add the missing controller rules**: minimum green, an all-red interval, pedestrian phases.
 5. **Adaptive base plans** instead of fixed cycles, and more than one ambulance (currently out of scope).
 6. **Continuous integration** and a pinned dependency lock file.

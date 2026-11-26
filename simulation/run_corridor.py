@@ -20,7 +20,7 @@ def main() -> None:
     add_scenario_args(parser)
     args = parser.parse_args()
     mode = RunMode.CORRIDOR_NO_RECOVERY if args.no_recovery else RunMode.CORRIDOR_RECOVERY
-    run_and_report(scenario_from_args(args), mode)
+    run_and_report(scenario_from_args(args), mode, gui=args.gui)
 
 
 if __name__ == "__main__":

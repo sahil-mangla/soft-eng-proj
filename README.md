@@ -18,13 +18,19 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 
 .venv/bin/python demo.py                     # four-mode comparison table + charts in outputs/
 .venv/bin/python -m metrics.sweep --seeds 24 # multi-seed means, 95% CIs, parameter sweeps
-.venv/bin/python -m pytest                   # 121 tests (98% statement coverage)
+.venv/bin/python -m pytest                   # 144 tests
+.venv/bin/python demo.py --backend sumo      # the same comparison on SUMO (outputs/sumo/)
 .venv/bin/python -m api.export               # writes frontend/data/sample.js (see below)
 .venv/bin/python -m api.server               # http://127.0.0.1:8000: the frontend + JSON API
 ```
 
 Individual runs: `python -m simulation.run_baseline [--mode naive]`,
 `python -m simulation.run_corridor [--no-recovery]`. Run everything from the repo root.
+
+**SUMO.** Every entry point takes `--backend sumo` (default `python`). SUMO is installed by
+`requirements.txt` as a pip wheel, so no separate install is needed. Add `--gui` to a single run to watch it
+in `sumo-gui` (on macOS the GUI may need XQuartz; not verified here). The routing, ETA, corridor and recovery
+code is the same on both back-ends; SUMO replaces only the vehicle physics.
 
 ## What the numbers say (24 seeds, 80 background vehicles)
 
@@ -41,11 +47,17 @@ Any preemption saves the ambulance about 14%. In this simulator the predictive c
 measurable benefit. What the corridor does guarantee, and naive does not, is the cross-traffic
 bound. See [docs/RESULTS.md](docs/RESULTS.md) for the sweeps and why.
 
+On SUMO (96 seeds, ambulance leaving into running traffic) any preemption saves about 25%. The predictive
+corridor is about 3 s *slower* than a well-tuned reactive controller and ties it when its hold cap is matched;
+it wins only against a reactive controller left mistuned for long signal cycles, and under heavy queues it stays
+bounded where naive preemption turns worse than none. Recovery shows no measurable effect. See the SUMO sections
+of [docs/RESULTS.md](docs/RESULTS.md).
+
 ## Layout
 
 ```text
-├── network/      # synthetic grid, signals, stop-line queues
-├── simulation/   # engine (one tick loop, four RunModes), Scenario, background traffic
+├── network/      # synthetic grid, signals, stop-line queues, SUMO network export
+├── simulation/   # engine (one tick loop, four RunModes), Scenario, background traffic, SUMO engine
 ├── core/         # router, ETA predictor, corridor coordinator, recovery
 ├── metrics/      # per-run metrics, CIs, multi-seed sweeps, ETA accuracy
 ├── viz/          # matplotlib charts (comparison, red/green Gantt, ETA, sweeps)

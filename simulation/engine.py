@@ -112,6 +112,9 @@ class RunLog:
     # cycle gives cycle - green; corridor modes are bounded by that plus max hold.
     max_nongreen_s: float = 0.0
     reroutes: int = 0
+    # SUMO only: vehicles it teleported out of a jam. A non-zero count means
+    # gridlock, and the delay numbers for that run should not be trusted.
+    teleports: int = 0
 
 
 class SimulationEngine:
@@ -134,6 +137,8 @@ class SimulationEngine:
         reroute: bool = True,
         reroute_gain: float = 0.10,
         arterial_share: float = 0.0,
+        ambulance_depart_s: float = 0.0,
+        spawn_window_ticks: int = 20,
     ):
         if ambulance_start == ambulance_end:
             raise ValueError("ambulance_start and ambulance_end must differ")
@@ -147,6 +152,9 @@ class SimulationEngine:
         self.reroute = reroute
         self.reroute_gain = reroute_gain
         self._end = ambulance_end
+        # The ambulance may leave later than t=0, once background traffic has built up
+        # (a warm-up). Control logic stays idle until then; transit is timed from departure.
+        self.ambulance_depart_s = ambulance_depart_s
 
         self.route: Route = compute_route(network, ambulance_start, ambulance_end)
         self.ambulance = Ambulance(id="ambulance", route=list(self.route.junction_ids))
@@ -156,6 +164,7 @@ class SimulationEngine:
             seed=seed,
             corridor=list(self.route.junction_ids),  # the initial route, identical in every mode
             corridor_share=arterial_share,
+            spawn_window_ticks=spawn_window_ticks,
         )
 
         self.eta_predictor = ETAPredictor()
@@ -187,7 +196,7 @@ class SimulationEngine:
         return self.log
 
     def _done(self) -> bool:
-        return (
+        return (    
             self.ambulance.finished
             and all(v.finished for v in self.background_vehicles)
             and not self.recovery_manager.any_active()
@@ -209,7 +218,8 @@ class SimulationEngine:
         self._now = t
 
         etas = {}
-        if not self.ambulance.finished:
+        active = t >= self.ambulance_depart_s
+        if active and not self.ambulance.finished:
             etas = self.eta_predictor.predict(
                 self.route, self.ambulance.edge_index, self.ambulance.distance_into_edge_m
             )
@@ -218,7 +228,7 @@ class SimulationEngine:
 
         if self.mode.is_corridor and etas:
             self.corridor_coordinator.coordinate(t, etas, self._approach_axis_by_junction, self.dt)
-        elif self.mode == RunMode.NAIVE_REACTIVE and not self.ambulance.finished:
+        elif self.mode == RunMode.NAIVE_REACTIVE and active and not self.ambulance.finished:
             self._apply_naive_reactive(t)
 
         if self.mode == RunMode.CORRIDOR_RECOVERY:
@@ -230,18 +240,14 @@ class SimulationEngine:
 
         self._track_starvation(t)
 
-        for vehicle in self.background_vehicles:
-            if t >= vehicle.spawn_tick and not vehicle.finished:
-                advance_vehicle(vehicle, self.network, t, self.dt)
-
         was_finished = self.ambulance.finished
-        cleared = advance_vehicle(self.ambulance, self.network, t, self.dt)
+        cleared = self._advance_traffic(t)
         if cleared is not None:
             self.log.actual_arrival_s[cleared] = t
             self._release_junction(cleared)
             self._maybe_reroute()
         if self.ambulance.finished and not was_finished:
-            self.log.ambulance_transit_time_s = self.ambulance.finished_tick
+            self.log.ambulance_transit_time_s = self.ambulance.finished_tick - self.ambulance_depart_s
             self.log.actual_arrival_s[self.route.junction_ids[-1]] = self.ambulance.finished_tick
             # The destination (and anything still ahead) has no further use
             # for a preemption shift; release it the same way as a cleared one.
@@ -252,6 +258,21 @@ class SimulationEngine:
         self._log_tick(t)
         self.time += self.dt
         self._tick_count += 1
+
+    def _advance_traffic(self, t: float) -> str | None:
+        """Move every vehicle forward one tick under the signals as they now stand.
+        Returns the junction the ambulance just cleared, if it cleared one.
+
+        The one seam between the control logic above and the vehicle physics
+        below: the built-in model is here, and SumoEngine (simulation/sumo_engine.py)
+        replaces just this method (plus how signals are shown) to run the same
+        controllers on SUMO's car-following model instead."""
+        for vehicle in self.background_vehicles:
+            if t >= vehicle.spawn_tick and not vehicle.finished:
+                advance_vehicle(vehicle, self.network, t, self.dt)
+        if t < self.ambulance_depart_s:
+            return None
+        return advance_vehicle(self.ambulance, self.network, t, self.dt)
 
     # ----------------------------------------------------- shift write path
 

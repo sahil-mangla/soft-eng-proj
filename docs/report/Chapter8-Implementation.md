@@ -5,7 +5,7 @@
 | Concern | Choice | Notes |
 | --- | --- | --- |
 | Language | Python 3.15 (3.13 or newer) | One language for the simulation, service, metrics and charts |
-| Simulation | Custom discrete-time simulator (1 s tick) | Decision D1: proven first, SUMO later |
+| Simulation | Custom discrete-time simulator (1 s tick), **and** SUMO 1.28 through `traci` as an optional second back-end | Decision D1: proven first on the custom model (phase 1), then repeated on SUMO (phase 2). Both run the same control code (8.3) |
 | Graph and routing | `networkx` 3.x | Shortest-time path with a custom edge weight |
 | Charts | `matplotlib` 3.x | Comparison, timeline, ETA and sweep charts |
 | Service | Python standard library (`http.server`, `concurrent.futures`) | No web framework: one dependency fewer, nothing to learn or secure (decision F1) |
@@ -13,6 +13,7 @@
 | Database | None | Section 6.4 |
 | APIs | Own JSON API: `/api/replay`, `/api/compare`, `/api/suite` | Section 8.5 |
 | Testing | `pytest`, `pytest-cov`, `puppeteer-core` with Chrome | Chapters 9 and 10 |
+| SUMO (optional) | `eclipse-sumo`, `traci`, `sumolib` from pip | Needed only for `--backend sumo`; tests that need it skip when it is absent |
 | Environment | `venv` and `pip` (decision D3) | `requirements.txt` |
 
 ## 8.2 Module-wise Implementation
@@ -26,12 +27,13 @@
 | **Corridor coordinator** | `core/corridor_coordinator.py` | For junctions inside the look-ahead, the smallest change to the phase shift that makes the approach green at the predicted arrival, bounded by the maximum hold; optional eased (rate-limited) shifts |
 | **Recovery** | `core/recovery.py` | Decays a junction's shift linearly to zero over N cycles; skips junctions that were never shifted |
 | **Engine** | `simulation/engine.py` | The tick loop for all four modes; the guarded write path; re-routing; the starvation tracker; recording of ticks and frames |
-| **Scenario** | `simulation/scenario.py` | One configuration object used by the demo, the CLIs, sweeps and the API |
+| **SUMO back-end** | `network/sumo_net.py`, `simulation/sumo_engine.py` | Writes the same grid out as a SUMO network (`netconvert`), starts SUMO, and replaces only the vehicle movement: it overrides five methods of the engine (`_advance_traffic`, `_maybe_reroute`, `_frame`, `_finalize`, `run`). Router, ETA predictor, coordinator, recovery, the guarded write and the reactive baseline are the same objects |
+| **Scenario** | `simulation/scenario.py` | One configuration object used by the demo, the CLIs, sweeps and the API; its `backend` field (`python` or `sumo`) picks the vehicle model, and `ambulance_depart_s`, `spawn_window_s`, `sumo_sigma` and `sumo_lanes` set the warm-up, demand spreading, driver imperfection and lanes per road |
 | **Metrics** | `metrics/evaluate.py`, `eta_accuracy.py`, `sweep.py`, `serialize.py` | Per-run summary, confidence intervals and paired differences, ETA error by time to junction, the standard sweep suite, JSON-safe output |
 | **Charts** | `viz/plots.py`, `scripts/make_report_figures.py` | All figures |
 | **Service** | `api/server.py`, `replay.py`, `export.py` | Replay packing, local HTTP service, sample export |
 | **Frontend** | `frontend/index.html`, `app.js`, `structure.css`, `themes/cobalt/` | The interface |
-| **Command line** | `demo.py`, `simulation/run_baseline.py`, `run_corridor.py`, `cli.py` | Single runs and the demo |
+| **Command line** | `demo.py`, `simulation/run_baseline.py`, `run_corridor.py`, `cli.py`, `scripts/sumo_experiments.py` | Single runs, the demo (`--backend sumo`, `--gui`), and the scripted SUMO experiments behind Chapter 12 |
 
 ## 8.3 Important Algorithms
 
@@ -63,6 +65,29 @@ stop at the first refused step; the rest is attempted on later ticks
 ```
 
 The wait bound uses `CyclePlan.nongreen_remaining`, a closed-form calculation of how long until a direction is next green. The naive reactive mode skips check (2) on purpose; it is the unbounded "existing system".
+
+### The SUMO back-end (decision D1, phase 2)
+
+SUMO replaces only the *physics*; it does not replace the controller. The grid (`RoadNetwork`) remains the single source of truth, and SUMO is made to agree with it:
+
+```
+network      grid junctions and roads are written out as SUMO nodes and edges (same ids, lengths, speeds);
+             every node is a traffic light, but SUMO's own signal programs are never used
+each tick    1. the controller sets Signal.phase_offset_shift, exactly as on the built-in model
+             2. the engine turns each signal's displayed state into a SUMO state string and writes it
+                (straight movements 'G', turns 'g'; the shown state is the one the guard allows)
+             3. SUMO advances one second (Krauss car-following, junction conflicts, real queue discharge)
+             4. SUMO's ambulance position and per-road vehicle counts are copied back to the grid model,
+                so the ETA predictor and the router read what SUMO produced
+metrics      background delay = SUMO's timeLoss + insertion delay from its trip-info file;
+             a vehicle that never finishes is counted and reported as a lower bound
+```
+
+Positions are scaled between SUMO's lane length (about 389.6 m after junction geometry) and the grid's 400 m. The ambulance is a SUMO vehicle of the *emergency* class, inserted at `ambulance_depart_s`; before then the controllers are idle, which is how the warm-up works. Teleports (SUMO removing a vehicle stuck in a jam) are counted in the run log and warned about, since they would make delays unreliable; none occurred in any experiment reported.
+
+**What is checked:** a test compares SUMO's displayed signal state with the grid model's on every tick of a corridor run; another gives both back-ends a run with no background traffic and requires the ambulance's trip to agree within 5% (it agreed within 3%).
+
+**What it is not:** the web interface and API still use only the built-in model (they replay recorded frames and never start SUMO); SUMO is reached from the command line and the experiment script.
 
 ### Stop-line queue
 
@@ -118,6 +143,11 @@ On the page, number fields carry `min`, `max` and `step`, so the browser blocks 
 | Unexpected failure inside a simulation | Logged to the server's error stream; the client gets HTTP 500 with a generic JSON message, never a dropped connection (`test_unexpected_failures_return_a_500_*`) |
 | Ambulance does not arrive within the tick limit | Transit time is `None`; the CLI says so; aggregates skip the run and count it; JSON carries `null`; the page shows *n/a* |
 | Start equals end | `ValueError` with a clear message |
+| Unknown `backend` | `ValueError` naming the choices |
+| SUMO packages missing but `backend="sumo"` requested | The import fails with the missing package named; the built-in model never imports SUMO, and the SUMO tests are skipped |
+| SUMO fails to start or its connection drops | Up to three start attempts, each killing the stale process; the working directory and process are always cleaned up, also on error |
+| SUMO teleports a vehicle out of a jam | Counted in the log and warned about on the command line; zero in all reported runs |
+| `--gui` without `--backend sumo` | Exits with a message |
 | `recovery_cycles = 0` | Instant reset, no division by zero |
 | A shift write refused by the guard | Applied as far as legal, finished on a later tick; a held-back reset keeps the run open until signals are back on schedule |
 | Server unreachable (page) | Falls back to the bundled sample and says scenarios cannot be changed; if the server **rejects** input, its reason is shown instead (BUG-18) |

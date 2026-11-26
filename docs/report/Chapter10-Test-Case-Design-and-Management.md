@@ -120,6 +120,10 @@ Every significant defect found during development is recorded below with its sev
 | BUG-17 | A clamped upper bound came back as an integer where a float was expected (`40` not `40.0`) | Minor | Low | Fixed | Bounds take the parameter's type | **TC-15** |
 | BUG-18 | When the server rejected a parameter the page silently showed sample data and said "start the server" | Major | Medium | Fixed | The page shows the server's reason | **ST-15, ST-16** |
 | BUG-19 | After a seed comparison, the per-seed bars were silently absent in the reference mode | Minor | Low | Fixed | An explanatory note | **ST-10** |
+| BUG-20 | On SUMO, background vehicles that reverse at a corner junction had no road to turn onto, and SUMO refused to insert them | Major | High | Fixed | The generated SUMO network allows turn-arounds at corners, as the built-in model does | SUMO port run; `test_sumo_network_matches_the_grid` |
+| BUG-21 | On SUMO, the ambulance's route index went out of range after a re-route (the index had been re-based, but SUMO keeps the edges already driven) | Major | High | Fixed | No re-basing; the new route is the remainder of the old one | SUMO port run; `test_ambulance_rerouted_mid_trip_still_arrives_by_the_new_route` |
+| BUG-22 | On SUMO, the replay drew the ambulance upside down and shifted (the network builder moved the map to the origin) | Major | Medium | Fixed | The network builder keeps the grid's own coordinates | **`test_frames_follow_the_ambulance_across_the_grid`** (failed first run) |
+| BUG-23 | On SUMO, clean-up deleted the trip-information file before the delays had been read from it | Major | High | Fixed | Disconnecting and deleting files are separate steps, in that order | SUMO port run; `test_every_mode_finishes_with_full_background_population` |
 
 **Test-case defects** (the test was wrong, not the system) are recorded too, because they cost time:
 
@@ -128,6 +132,7 @@ Every significant defect found during development is recorded below with its sev
 | TD-01 | A queue test assumed the east-west red phase started at 23 s; it is the first 23 s | Test corrected |
 | TD-02 | TC-26 and TC-31 expected exact numbers copied from a guess; the specification gives only a rule ("within the cap", "not red") | Cases now check the rule (`accept` predicate) |
 | TD-03 | The browser script waited for per-seed bars while the reference mode was selected, and counted a deliberate 400 as an error | Sequence and error accounting corrected |
+| TD-04 | The demand-spreading test assumed that spreading the same vehicles over a longer window leaves their routes unchanged; it changes them, because routes depend on the random sequence | Test now checks the count and the spawn-time bounds, and the documentation says comparisons must stay within one configuration |
 
 ### Defect → root cause → correction → retest
 
@@ -137,6 +142,8 @@ Every significant defect found during development is recorded below with its sev
 
 **BUG-02 (critical).** *Defect:* the first demo reported that background delay was lower with preemption. *Root cause:* the run stopped when the ambulance arrived, and delay was averaged over the vehicles that had finished by then, so a faster ambulance meant fewer, and different, vehicles were measured. *Correction:* every run continues until all vehicles finish. *Retest:* `test_background_population_is_identical_across_modes`. Once fixed, the apparent delay benefit disappeared.
 
+**BUG-21 (major, SUMO port).** *Defect:* on a re-route the SUMO engine crashed with an index error. *Root cause:* the grid model keeps the whole route and an index into it; the engine re-based a second index when it handed the new route to SUMO, assuming SUMO forgets the edges already driven. SUMO keeps them, so the two indices disagreed by the number of edges already driven. *Correction:* the engine hands SUMO the remainder of the grid route and keeps no offset. *Retest:* a 200-vehicle, 50% arterial scenario that forces a re-route, which the earlier tests never exercised; the run must finish by the new route. This was also the largest gap in coverage of the SUMO engine, which is why the test was added.
+
 **BUG-18 (major, found by the browser script).** *Defect:* a rejected parameter produced a page that looked like a working demo of sample data and told the user to start a server that was already running. *Root cause:* every failed request was treated as "server unreachable". *Correction:* a server answer of "no" is shown with its reason; only an unreachable server falls back to the sample. *Retest:* ST-16.
 
 ## 10.6 Test Execution Summary
@@ -144,22 +151,23 @@ Every significant defect found during development is recorded below with its sev
 | Test type | Total | Passed | Failed (final) | Failed on first execution |
 | --- | --- | --- | --- | --- |
 | Unit | 33 | 33 | 0 | 1 (test defect TD-01) |
-| Integration | 29 | 29 | 0 | 1 (real defect, BUG-08 second case) |
+| Integration | 33 | 33 | 0 | 2 (real defect, BUG-08 second case; test defect TD-04) |
+| SUMO back-end | 19 | 19 | 0 | 1 (real defect, BUG-22) |
 | System | 22 | 22 | 0 | 0 |
 | Black-box | 37 | 37 | 0 | 3 (BUG-17, TD-02 × 2) |
-| **Automated total** | **121** | **121** | **0** | 5 |
+| **Automated total** | **144** | **144** | **0** | 7 |
 | Browser checks | 19 | 19 | 0 | 2 (ST-10 exposed BUG-19; ST-17 led to BUG-18) |
 
-The "first execution" column is shown deliberately: tests that never fail on first run are usually not testing anything. Of the seven first-run failures, four exposed real defects (BUG-08's second case, BUG-17, BUG-19 and, through ST-17, BUG-18) and three were wrong tests (TD-01 and TD-02).
+The "first execution" column is shown deliberately: tests that never fail on first run are usually not testing anything. Of the nine first-run failures (seven automated tests and two browser checks), five exposed real defects (BUG-08's second case, BUG-17, BUG-19, BUG-22 and, through ST-17, BUG-18) and four were wrong tests (TD-01, TD-02 twice and TD-04). BUG-20, BUG-21 and BUG-23 surfaced as crashes in development runs of the SUMO port, before the tests that now guard them existed, so they are not counted as first-run failures.
 
 ## 10.7 Test Coverage
 
-Measured with `pytest-cov` over `core`, `network`, `simulation`, `metrics`, `api` and `viz`, with branch coverage on.
+Measured with `pytest-cov` over `core`, `network`, `simulation`, `metrics`, `api` and `viz`, with branch coverage on, with SUMO installed (without it the 19 SUMO tests skip and the two SUMO files show as largely uncovered).
 
 | Measure | Result |
 | --- | --- |
-| **Statement coverage** | **98.2%** (1009 of 1027 statements) |
-| **Branch coverage** | **96.2%** (252 of 262 branches) |
+| **Statement coverage** | **97.1%** (1237 of 1274 statements) |
+| **Branch coverage** | **94.3%** (317 of 336 branches) |
 | Function coverage | Not reported by `coverage.py`; every function has at least one test by inspection of the table in Chapter 9.4 but this was not measured |
 
 | File | Statements | Missed | Branches | Missed branches | Covered |
@@ -174,18 +182,20 @@ Measured with `pytest-cov` over `core`, `network`, `simulation`, `metrics`, `api
 | `metrics/eta_accuracy.py` | 23 | 1 | 12 | 2 | 91.4% |
 | `metrics/evaluate.py` | 53 | 3 | 10 | 1 | 93.7% |
 | `metrics/serialize.py` | 15 | 1 | 10 | 1 | 92.0% |
-| `metrics/sweep.py` | 71 | 0 | 14 | 0 | 100.0% |
+| `metrics/sweep.py` | 82 | 0 | 20 | 0 | 100.0% |
 | `network/generate_grid.py` | 107 | 1 | 30 | 1 | 98.5% |
-| `simulation/cli.py` | 19 | 0 | 2 | 0 | 100.0% |
-| `simulation/engine.py` | 238 | 0 | 84 | 1 | 99.7% |
+| `network/sumo_net.py` | 24 | 1 | 6 | 1 | 93.3% |
+| `simulation/cli.py` | 25 | 2 | 6 | 2 | 87.1% |
+| `simulation/engine.py` | 245 | 0 | 86 | 1 | 99.7% |
 | `simulation/run_baseline.py` | 10 | 0 | 0 | 0 | 100.0% |
 | `simulation/run_corridor.py` | 10 | 0 | 0 | 0 | 100.0% |
-| `simulation/scenario.py` | 35 | 0 | 0 | 0 | 100.0% |
+| `simulation/scenario.py` | 48 | 0 | 4 | 0 | 100.0% |
+| `simulation/sumo_engine.py` | 186 | 16 | 52 | 6 | 90.8% |
 | `simulation/traffic_agents.py` | 103 | 2 | 28 | 2 | 96.9% |
 | `viz/plots.py` | 86 | 0 | 20 | 1 | 99.1% |
-| **Total** | **1027** | **18** | **262** | **10** | **97.8%** |
+| **Total** | **1274** | **37** | **336** | **19** | **96.5%** |
 
-Lines not covered: `api/server.py` lines 155, 156, 157, 158, 159, 160, 161, 162, 163; `core/recovery.py` lines 45; `metrics/eta_accuracy.py` lines 35; `metrics/evaluate.py` lines 53, 57, 102; `metrics/serialize.py` lines 18; `network/generate_grid.py` lines 117; `simulation/traffic_agents.py` lines 63, 112. The only sizeable gap is the server's interactive start-up loop (`main`, nine lines, which blocks until interrupted; the same code path is exercised through `make_server`). The rest are single defensive lines: a guard against starting recovery twice, a skipped ETA sample with no matching arrival, two convenience accessors on the comparison report, an empty-delay average, an enum branch in the serialiser, an impossible empty candidate list in the shift search, and two loop `break` and `continue` branches in the traffic spawner. The requirement was at least 90% (NFR-08).
+Lines not covered: `api/server.py` lines 155, 156, 157, 158, 159, 160, 161, 162, 163; `core/recovery.py` lines 45; `metrics/eta_accuracy.py` lines 35; `metrics/evaluate.py` lines 53, 57, 102; `metrics/serialize.py` lines 18; `network/generate_grid.py` lines 117; `network/sumo_net.py` lines 60; `simulation/cli.py` lines 23, 39; `simulation/sumo_engine.py` lines 72, 73, 74, 94, 110, 111, 112, 113, 114, 270, 271, 278, 279, 284, 285, 286; `simulation/traffic_agents.py` lines 63, 112. The only sizeable gaps are the server's interactive start-up loop (`main`, nine lines, which blocks until interrupted; the same code path is exercised through `make_server`) and the SUMO engine's start-up and clean-up paths (`simulation/sumo_engine.py`, 90.8%): the retry after SUMO fails to start, killing a process that does not stop, the `--gui` command line option, and the unfinished-vehicle accounting in a run that does not finish. These need a SUMO that fails on demand, or a screen, and were not simulated. The rest are single defensive lines: a guard against starting recovery twice, a skipped ETA sample with no matching arrival, two convenience accessors on the comparison report, an empty-delay average, an enum branch in the serialiser, an impossible empty candidate list in the shift search, two loop `break` and `continue` branches in the traffic spawner, a `netconvert` failure message, and two command-line messages. The requirement was at least 90% (NFR-08); it is met in total, and by every file except `simulation/cli.py` (87.1%, two message lines).
 
 ## 10.8 Performance Evaluation
 
@@ -216,6 +226,8 @@ Machine: macOS-26.6.2-arm64-arm-64bit-Mach-O, arm, 10 logical CPUs, Python 3.15.
 | NFR-03 12-seed comparison | under 5 s | 0.2 s | Met |
 | Memory | no target | about 200 MB resident for the whole benchmark process; under 1 MB of Python allocation during one run | |
 | CPU | no target | one core during a run; the comparison spreads over all cores | |
+
+**SUMO.** One run through SUMO, measured separately with the same machine (median of five runs), takes 0.4 s at 80 vehicles and 0.5 s at 200, most of it starting SUMO and writing the network; 96 seeds × 4 modes (384 runs) take about 1.5 minutes on ten cores.
 
 **Throughput.** One default run takes 20 ms, so about 50 runs a second on one core, and the 48-run comparison finishes in about 0.2 s on ten cores. The cost grows roughly linearly with vehicle count (20, 34 and 64 ms at 80, 200 and 400 vehicles). **Response-time caveat:** these are in-process and loopback figures; they say nothing about a slow network.
 

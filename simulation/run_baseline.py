@@ -23,7 +23,7 @@ def main() -> None:
     add_scenario_args(parser)
     args = parser.parse_args()
     mode = RunMode.NAIVE_REACTIVE if args.mode == "naive" else RunMode.NO_PREEMPTION
-    run_and_report(scenario_from_args(args), mode)
+    run_and_report(scenario_from_args(args), mode, gui=args.gui)
 
 
 if __name__ == "__main__":

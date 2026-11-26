@@ -20,8 +20,11 @@ Companion docs: [CLAUDE.md](../../CLAUDE.md) · [BUILD-PLAN.md](../BUILD-PLAN.md
 Scope note: all five diagrams model the MVP as scoped in
 [CLAUDE.md](../../CLAUDE.md) §3 — synthetic grid network, single ambulance,
 three run modes (no-preemption baseline, naive-reactive, predictive
-corridor + recovery). OSM import and SUMO are deferred per
-[DECISIONS.md](../DECISIONS.md) D1/D2 and are not represented here.
+corridor + recovery). OSM import is deferred per [DECISIONS.md](../DECISIONS.md) D2
+and is not represented here. The optional SUMO back-end (D1, phase 2) was added after these
+diagrams were drawn: it is one more engine class, `SumoEngine`, that inherits the built-in
+engine and replaces only vehicle movement (Chapter 8.3), so none of the diagrams'
+relationships change.
 
 ---
 

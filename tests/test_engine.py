@@ -177,3 +177,39 @@ def test_estimates_ignore_runs_that_never_finished():
     d = paired_difference([10.0, nan, 14.0], [8.0, 9.0, 12.0])
     assert d.mean == 2.0 and d.n == 2
     assert math.isnan(estimate([nan]).mean)
+
+
+def test_unknown_backend_is_rejected():
+    with pytest.raises(ValueError, match="unknown backend"):
+        build_engine(Scenario(backend="vissim"), RunMode.NO_PREEMPTION)
+
+
+def test_warm_up_delays_the_ambulance_without_changing_its_trip():
+    # one full signal cycle (46 s) later, the ambulance meets the same signal phases, so
+    # transit (timed from departure) is unchanged and nothing is preempted before it leaves
+    sc = Scenario(background_vehicles=0)
+    now = run_scenario(sc, RunMode.CORRIDOR_RECOVERY)[1]
+    later = run_scenario(sc.with_(ambulance_depart_s=46.0), RunMode.CORRIDOR_RECOVERY)[1]
+    assert later.ambulance_transit_time_s == now.ambulance_transit_time_s
+    assert all(all(s == 0.0 for s in t.junction_shifts.values()) for t in later.ticks if t.t < 46.0)
+    assert later.end_time_s > now.end_time_s
+
+
+def test_spawn_window_spreads_departures():
+    from simulation.traffic_agents import spawn_background_traffic
+    from network.generate_grid import generate_grid
+
+    net = generate_grid()
+    short = spawn_background_traffic(net, 60, seed=5, spawn_window_ticks=20)
+    long = spawn_background_traffic(net, 60, seed=5, spawn_window_ticks=200)
+    assert len(short) == len(long) == 60
+    assert max(v.spawn_tick for v in short) <= 20 < max(v.spawn_tick for v in long) <= 200
+
+
+def test_sweep_pairs_every_mode_against_naive_reactive_too():
+    from metrics.sweep import compare_modes
+
+    out = compare_modes(Scenario(background_vehicles=10), [0, 1], (RunMode.NO_PREEMPTION, RunMode.NAIVE_REACTIVE, RunMode.CORRIDOR_RECOVERY), workers=1)
+    assert out[RunMode.NAIVE_REACTIVE].transit_vs_naive is None
+    assert out[RunMode.CORRIDOR_RECOVERY].transit_vs_naive.n == 2
+    assert out[RunMode.NO_PREEMPTION].transit_vs_naive.mean > 0  # slower than naive preemption

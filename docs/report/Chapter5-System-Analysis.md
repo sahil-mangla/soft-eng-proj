@@ -21,13 +21,14 @@ Measured advantages (Chapter 12, `docs/RESULTS.md`):
 
 | Advantage | Evidence |
 | --- | --- |
-| Saves the ambulance about 14% of its transit time against no preemption | 300 s down to 258 s, 24 seeds |
-| **Guaranteed** bound on cross-traffic waiting: never more than the cycle's own stretch plus the maximum hold | Worst single run equals the cap exactly (31, 36, 41, 46 s for holds of 5, 10, 15, 20 s); naive reaches 39 to 56 s |
+| Saves the ambulance about a quarter of its transit time against no preemption | 332 s down to 249 s on SUMO, 96 seeds (14% on the built-in model) |
+| **Guaranteed** bound on cross-traffic waiting: never more than the cycle's own stretch plus the maximum hold | Worst single run of 96 equals the cap exactly and never exceeds it, for five signal plans (33 to 71 s); naive reactive reaches 34 to 159 s |
+| Needs no per-junction tuning of a detection distance | At 76 s and 106 s cycles, a reactive controller with the 200 m trigger that suits a 46 s cycle loses 43 s and 64 s to the corridor; re-tuned, it is faster again (Chapter 12.5) |
 | Never skips a yellow | `test_signals_never_skip_a_yellow` in all four modes |
-| Prediction error shrinks as the ambulance approaches | 0.5 s at arrival, 6.9 s at 60 to 90 s out |
+| Prediction error shrinks as the ambulance approaches | SUMO: 1.2 s in the last 10 s, 4.5 s at 60 to 90 s out; built-in model: 0.5 s and 6.9 s |
 | Reproducible, automated reporting | Sweeps, charts, CSV export |
 
-Measured **non**-advantages, stated plainly: the predictive corridor is not distinguishable from the naive reactive baseline on ambulance transit time over a plain random-walk traffic model (paired difference −3.0 ± 4.9 s), it adds about 0.6 s of average background delay, and recovery shows no measurable benefit. Under heavy arterial demand it is faster in one setting (Chapter 12.2).
+Measured **non**-advantages, stated plainly: the predictive corridor is **not faster** than a well-tuned naive reactive baseline on ambulance transit time (on SUMO, 96 seeds: +2.7 ± 2.1 s, slower), it adds about 0.5 s of average background delay, and graceful recovery shows no measurable benefit at any setting. Its wins over reactive control are conditional: with a mis-tuned trigger distance and under heavy arterial queues (Chapter 12.5).
 
 ## 5.4 Use-Case Model
 

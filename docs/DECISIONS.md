@@ -22,6 +22,12 @@ Status: **D1–D3 decided** (2026-08-20). D4 deferred, non-blocking. **M1–M10*
   front-loading SUMO's system-level install/setup risk before the core
   algorithms (the actual novel contribution) are even validated. SUMO is added
   later as a realism upgrade, not a blocking dependency for early milestones.
+- **Status (phase 2 done)**: the SUMO port exists as `simulation/sumo_engine.py`
+  (`SumoEngine`, a subclass of the shared engine; choose it with `Scenario(backend="sumo")` or
+  `--backend sumo`). SUMO supplies only vehicle physics; the grid's `Signal` objects stay the single
+  control hook and are written to SUMO each tick, and ETA/routing read SUMO's road occupancy back. Installed
+  with pip (`eclipse-sumo`, `traci`, `sumolib`), so D3 held and Conda was not needed. Results:
+  [RESULTS.md](RESULTS.md), "The same experiments on SUMO". OSM import (D2 phase 2) is still not done.
 - **Consequence**: `network/generate_grid.py`, `simulation/*.py`, and `core/*.py`
   are implemented as plain Python/`networkx` first. A `traci`-based variant is a
   later, additive step — not a rewrite, since the module boundaries

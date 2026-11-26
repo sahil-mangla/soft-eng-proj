@@ -21,7 +21,14 @@ Structure follows *Software Engineering and Testing (UCS503L)*.
 
 Diagrams are Mermaid (render on GitHub and in VS Code) except Appendix B (PlantUML). Figures are in
 `figures/`; tables of measured results are in `generated/` and are rewritten by the scripts named in
-each file, so the chapters quote them rather than retype them.
+each file, so the chapters quote them rather than retype them. The SUMO experiments behind Chapter 12 are
+`generated/sumo-*.json` and `generated/sumo-wait-bound.md`, produced by `python -m scripts.sumo_experiments`;
+the figures `sumo-cycle-length.png` and `sumo-paired-vs-naive.png` come from the same script.
+
+**The claim the report makes.** The corridor's measured contribution is a guaranteed, configurable bound
+on cross-traffic waiting and operation without per-junction tuning, **not** faster ambulance transit; it
+ties a well-tuned reactive controller, and graceful recovery shows no measurable effect (Chapter 1.4.1 and
+Chapter 12). The original objectives in Chapter 1.4 are kept as written.
 
 **Left for the team to complete:** Chapter 7.4 (who did which task, not recorded in the repository).
 **Worth a second look before submission:** Chapter 3.4 mentions that reviews were AI-assisted; keep or

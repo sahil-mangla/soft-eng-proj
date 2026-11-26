@@ -45,9 +45,9 @@ Priority: **M** must, **S** should. "Verified by" points to tests described in C
 | NFR-05 | Reliability | No parameter combination inside the valid ranges crashes the system | no crash at any boundary | TC-10 to TC-26 |
 | NFR-06 | Usability | The interface is keyboard operable, has visible focus, supports reduced motion, works at 390 px width, and has no horizontal scrolling | all four hold | Hallmark and Impeccable checks clean; ST-07, ST-17 |
 | NFR-07 | Security | The server is reachable from the local machine only, serves only the frontend folder, and accepts only GET | loopback bind; traversal refused | `test_the_server_listens_on_loopback_only`, TC-37 |
-| NFR-08 | Maintainability | Modules have one job and tests cover them | at least 90% statement coverage | 98.2% statements, 96.2% branches |
+| NFR-08 | Maintainability | Modules have one job and tests cover them | at least 90% statement coverage | 97.1% statements, 94.3% branches |
 | NFR-09 | Portability | Runs with the standard Python distribution and pip packages only | no system packages | `requirements.txt`; tested on macOS, Python 3.15 |
-| NFR-10 | Accuracy | The ETA error shrinks as the ambulance approaches | error at arrival below error 60 s out | 0.5 s against 6.9 s |
+| NFR-10 | Accuracy | The ETA error shrinks as the ambulance approaches | error at arrival below error 60 s out | SUMO 1.2 s against 4.5 s; built-in 0.5 s against 6.9 s |
 
 ## 4.4 User Requirements
 
@@ -84,10 +84,10 @@ From the point of view of a researcher or evaluator:
 | --- | --- |
 | Operating system | Developed and tested on macOS; nothing in the code is platform specific |
 | Language | Python 3.13 or newer (tested on 3.15.0) |
-| Libraries | `networkx`, `matplotlib` (run time); `pytest`, `pytest-cov` (testing) |
+| Libraries | `networkx`, `matplotlib` (run time); `pytest`, `pytest-cov` (testing); optional `eclipse-sumo`, `traci`, `sumolib` for the SUMO back-end |
 | Browser | A current Chrome, Edge, Firefox or Safari; the page uses CSS `oklch()` and `color-mix()` and degrades gracefully where `corner-shape` is missing |
 | Browser test tooling (optional) | Node 18+, `puppeteer-core`, and Google Chrome, for `frontend/tests/smoke.mjs` |
-| Deferred | SUMO and `traci`, `osmnx` (decisions D1 and D2, phase 2) |
+| Deferred | `osmnx` (decision D2, phase 2). SUMO and `traci` (decision D1, phase 2) are implemented as an optional back-end |
 
 ## 4.8 Requirement Traceability
 

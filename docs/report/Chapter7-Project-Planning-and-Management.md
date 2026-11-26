@@ -89,12 +89,12 @@ The team's allocation is **not recorded in the repository** and has not been inv
 
 | Risk | Probability | Impact | Mitigation | What actually happened |
 | --- | --- | --- | --- | --- |
-| The simulator is too crude to show the effect studied | High | High | Measure early; run an experiment that tests the model, not only the algorithm | Materialised: corridor ties naive on plain traffic. The arterial experiment (Chapter 12) shows a small advantage in one heavy setting only |
+| The simulator is too crude to show the effect studied | High | High | Measure early; run an experiment that tests the model, not only the algorithm; repeat on an independent simulator | Tested twice and **not** the explanation: the corridor ties a tuned reactive controller on the built-in model, and on SUMO is about 3 s slower. The risk that remains is that neither model resembles real traffic (Chapter 12.7) |
 | A single result is mistaken for a finding | High | High | Multi-seed runs, 95% confidence intervals, paired differences | The v1 demo (one seed) hid two bugs; fixed in v2 |
 | A claimed guarantee does not hold | Medium | High | Test the guarantee directly | The "bounded hold" held for the shift but not for waiting (59 s against a 41 s promise); fixed with a guard and a test (BUG-07) |
 | Unsafe signal behaviour in the model | Medium | High | Rules and a test over every frame | Shifts skipped yellows; fixed (BUG-08) |
 | Requirement change | Medium | Medium | Iterative plan with a review at the end of each iteration | Requirements FR-03, FR-06, FR-07 and FR-15 were added after reviews |
-| SUMO installation or port risk | Medium | Medium | Decision D1: custom simulator first, SUMO later | SUMO never needed for the MVP; port deferred |
+| SUMO installation or port risk | Medium | Medium | Decision D1: custom simulator first, SUMO later | The MVP needed no SUMO. The port was then done as iteration 5 and installed from pip without trouble; its real cost was four defects in the interface between the two models (BUG-20 to BUG-23, Chapter 10.5) |
 | Report falls behind the code | High | Medium | Track against the report structure | Materialised; corrected in this phase |
 | Invalid input crashes the service | Medium | Medium | Validate and clamp; return 400 | NaN and infinity crashed the handler until BUG-10 |
 | Loss of work | Low | High | Git, small commits | All work committed; a GitHub remote is configured but the latest commits were not yet pushed when this was written (decision D4) |
